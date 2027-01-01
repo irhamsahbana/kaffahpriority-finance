@@ -3,12 +3,16 @@ package repository
 import (
 	"codebase-app/internal/entity"
 	"codebase-app/internal/infrastructure/tracing"
+	"codebase-app/pkg/errmsg"
 	"context"
+	"net/http"
 
 	"github.com/lib/pq"
 	"github.com/oklog/ulid/v2"
 	"github.com/rs/zerolog/log"
 )
+
+const administrationAllocationReloadMessage = "Data administrasi telah berubah. Muat ulang halaman dan coba lagi."
 
 func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTemplateGeneralReq) (*entity.UpdateTemplateResp, error) {
 	ctx, span := tracing.StartSpan(ctx, "repo.UpdateTemplate")
@@ -19,21 +23,26 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		log.Ctx(ctx).Error().Err(err).Msgf("%s - failed to begin transaction", fnName)
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			errRB := tx.Rollback()
-			if errRB != nil {
-				log.Ctx(ctx).Error().Err(errRB).Msgf("%s - failed to rollback transaction", fnName)
-			}
-			return
-		}
-		errCommit := tx.Commit()
-		if errCommit != nil {
-			log.Ctx(ctx).Error().Err(errCommit).Msgf("%s - failed to commit transaction", fnName)
-		}
-	}()
+	defer tx.Rollback()
 
-	// Older clients omit the flag, so keep the stored allocation in that case.
+	// Lock the row so the guard and fee update see the same allocation flag.
+	if req.AdministrationInCommission == nil {
+		var marked bool
+		query := `
+			SELECT COALESCE(administration_in_commission, FALSE)
+			FROM program_registration_templates
+			WHERE id = ? AND deleted_at IS NULL
+			FOR NO KEY UPDATE
+		`
+		if err := tx.GetContext(ctx, &marked, tx.Rebind(query), req.ID); err != nil {
+			log.Ctx(ctx).Error().Err(err).Str("template_id", req.ID).Msg("failed to read administration allocation")
+			return nil, err
+		}
+		if marked {
+			return nil, errmsg.NewCustomErrors(http.StatusConflict).SetMessage(administrationAllocationReloadMessage)
+		}
+	}
+
 	resp := &entity.UpdateTemplateResp{ID: req.ID}
 	query := `
 		UPDATE program_registration_templates SET
@@ -119,5 +128,9 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		log.Ctx(ctx).Error().Err(err).Str("template_id", req.ID).Msg("failed to commit template update")
+		return nil, err
+	}
 	return resp, nil
 }
