@@ -135,6 +135,8 @@ type RegisItem struct {
 
 	// internal use only
 	IsUnused bool `json:"-"`
+
+	AdministrationInCommission *bool `json:"administration_in_commission" db:"administration_in_commission"`
 }
 
 type GetExportedRegistrationsReq struct {

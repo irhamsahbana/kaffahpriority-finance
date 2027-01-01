@@ -33,6 +33,8 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		}
 	}()
 
+	// Older clients omit the flag, so keep the stored allocation in that case.
+	resp := &entity.UpdateTemplateResp{ID: req.ID}
 	query := `
 		UPDATE program_registration_templates SET
 			program_id = ?,
@@ -44,6 +46,7 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 
 			program_fee = ?,
 			administration_fee = ?,
+			administration_in_commission = COALESCE(?, administration_in_commission),
 			foreign_learning_fee = ?,
 			night_learning_fee = ?,
 			is_itp = ?,
@@ -65,22 +68,23 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		WHERE
 			id = ?
 			AND deleted_at IS NULL
+		RETURNING administration_in_commission
 	`
 
 	// Feature-fee columns are NOT NULL DEFAULT 0; coalesce nil pointers to 0
 	// so an explicit NULL never violates the constraint.
 	fees := entity.FeatureFeeValuesFromPointers(req.FeatureFees)
 
-	_, err = tx.ExecContext(ctx, tx.Rebind(query),
+	err = tx.QueryRowxContext(ctx, tx.Rebind(query),
 		req.ProgramId, req.LecturerId, req.MarketerId, req.StudentId,
 		pq.Array(req.Days), req.Notes,
-		req.ProgramFee, req.AdministrationFee, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
+		req.ProgramFee, req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
 		req.MarketerCommissionFee, req.OverpaymentFee, req.HRFee, req.MarketerGiftsFee,
 		req.ClosingFeeForOffice, req.ClosingFeeForReward,
 		req.CreatedAt,
 		req.ID,
-	)
+	).Scan(&resp.AdministrationInCommission)
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Any("req", req).Msgf("%s - failed to update data", fnName)
 		return nil, err
@@ -114,9 +118,6 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 			return nil, err
 		}
 	}
-
-	resp := new(entity.UpdateTemplateResp)
-	resp.ID = req.ID
 
 	return resp, nil
 }

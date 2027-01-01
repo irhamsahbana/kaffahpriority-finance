@@ -220,7 +220,10 @@ func (r *reportRepo) insertCopyRegistration(ctx context.Context, tx *sqlx.Tx, us
 			pr.ms_fee,
 			pr.sc_fee,
 			pr.ln_fee,
-			pr.marketer_commission_fee,
+			CASE WHEN pr.administration_in_commission
+				THEN GREATEST(0, pr.marketer_commission_fee - COALESCE(pr.administration_fee, 0))
+				ELSE pr.marketer_commission_fee
+			END,
 			pr.overpayment_fee,
 			pr.hr_fee,
 			pr.mentor_detail_fee,

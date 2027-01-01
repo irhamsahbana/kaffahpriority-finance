@@ -24,24 +24,27 @@ func (r *reportRepo) UpdateRegistrationV2(ctx context.Context, req *entity.Updat
 		log.Ctx(ctx).Error().Err(err).Msgf("failed to begin transaction")
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			errRB := tx.Rollback()
-			if errRB != nil {
-				log.Ctx(ctx).Error().Err(errRB).Msgf("failed to rollback transaction")
-			}
-			return
-		}
-		errCommit := tx.Commit()
-		if errCommit != nil {
-			log.Ctx(ctx).Error().Err(errCommit).Msgf("failed to commit transaction")
-		}
-	}()
+	defer tx.Rollback()
 
 	currentReg, err := r.GetRegistration(ctx, &entity.GetRegistrationReq{ID: req.ID})
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Any("req", req).Msgf("failed to get registration")
 		return nil, err
+	}
+
+	// An omitted or null flag uses the edited registration's allocation when its fees are propagated.
+	if req.AdministrationInCommission == nil {
+		query := `
+			SELECT administration_in_commission FROM program_registrations
+			WHERE id = ? AND deleted_at IS NULL
+			FOR NO KEY UPDATE
+		`
+		resolved := *req
+		if err := tx.GetContext(ctx, &resolved.AdministrationInCommission, tx.Rebind(query), req.ID); err != nil {
+			log.Ctx(ctx).Error().Err(err).Str("registration_id", req.ID).Msg("failed to read administration allocation")
+			return nil, err
+		}
+		req = &resolved
 	}
 
 	// check duplicate allocation
@@ -100,8 +103,14 @@ func (r *reportRepo) UpdateRegistrationV2(ctx context.Context, req *entity.Updat
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		log.Ctx(ctx).Error().Err(err).Msg("failed to commit transaction")
+		return nil, err
+	}
+
 	resp := new(entity.UpdateRegistrationResp)
 	resp.ID = req.ID
+	resp.AdministrationInCommission = req.AdministrationInCommission
 
 	return resp, nil
 }
@@ -112,6 +121,14 @@ type programDetails struct {
 	FullFee           float64 `db:"full_fee"`
 	AcquisitionRights int64   `db:"acquisition_rights"`
 	CommissionFee     float64 `db:"commission_fee"`
+}
+
+func (program *programDetails) replacementCommission(req *entity.UpdateRegistrationReq) float64 {
+	// A replacement uses the program default and adds the administration actually stored with it.
+	if req.AdministrationInCommission != nil && *req.AdministrationInCommission && req.AdministrationFee != nil {
+		return program.CommissionFee + *req.AdministrationFee
+	}
+	return program.CommissionFee
 }
 
 func (r *reportRepo) fetchProgramDetails(ctx context.Context, tx *sqlx.Tx, programID string) (*programDetails, error) {
@@ -244,6 +261,7 @@ func (r *reportRepo) updateRegistrationMetadata(ctx context.Context, tx *sqlx.Tx
 			program_acquisition_rights = ?,
 			program_fee = ?,
 			administration_fee = ?,
+			administration_in_commission = ?,
 			foreign_learning_fee = ?,
 			night_learning_fee = ?,
 			pc_fee = ?,
@@ -305,7 +323,7 @@ func (r *reportRepo) updateRegistrationMetadata(ctx context.Context, tx *sqlx.Tx
 
 	_, err = tx.ExecContext(ctx, tx.Rebind(query),
 		req.LecturerId, req.MarketerId,
-		program.Name, program.PricePerMeeting, program.FullFee, programAcquisitionRights, req.ProgramFee, req.AdministrationFee, req.FLFee, req.NLFee,
+		program.Name, program.PricePerMeeting, program.FullFee, programAcquisitionRights, req.ProgramFee, req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
 		req.MarketerCommissionFee, req.OverpaymentFee,
 		req.HRFee,
@@ -405,14 +423,19 @@ func (r *reportRepo) executeNewTemplateMigration(ctx context.Context, tx *sqlx.T
 	ctx, span := tracing.StartSpan(ctx, "repo.executeNewTemplateMigration")
 	defer span.End()
 
-	newTemplateId, err := r.createRegistrationTemplate(ctx, tx, req)
+	program, err := r.fetchProgramDetails(ctx, tx, req.ProgramId)
+	if err != nil {
+		return err
+	}
+
+	newTemplateId, err := r.createRegistrationTemplate(ctx, tx, req, program)
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Any("req", req).Msgf("failed to create new template")
 		return err
 	}
 
 	// update all registrations that using old template to use new template_id
-	err = r.migrateRegistrationsToNewTemplate(ctx, tx, oldTemplateID, newTemplateId, req)
+	err = r.migrateRegistrationsToNewTemplate(ctx, tx, oldTemplateID, newTemplateId, req, program)
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Any("req", req).Msgf("failed to update registrations template_id")
 		return err
@@ -427,14 +450,9 @@ func (r *reportRepo) executeNewTemplateMigration(ctx context.Context, tx *sqlx.T
 	return nil
 }
 
-func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *sqlx.Tx, oldTemplateID, newTemplateID string, req *entity.UpdateRegistrationReq) error {
+func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *sqlx.Tx, oldTemplateID, newTemplateID string, req *entity.UpdateRegistrationReq, program *programDetails) error {
 	ctx, span := tracing.StartSpan(ctx, "repo.migrateRegistrationsToNewTemplate")
 	defer span.End()
-
-	program, err := r.fetchProgramDetails(ctx, tx, req.ProgramId)
-	if err != nil {
-		return err
-	}
 
 	var multiplier int64 = 1
 	if req.IsITP || req.IsSSP {
@@ -455,6 +473,7 @@ func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *
 			program_acquisition_rights = ?,
 			program_fee = ?,
 			administration_fee = ?,
+			administration_in_commission = ?,
 			foreign_learning_fee = ?,
 			night_learning_fee = ?,
 			pc_fee = ?,
@@ -484,7 +503,7 @@ func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *
 	// so an explicit NULL never violates the constraint.
 	fees := entity.FeatureFeeValuesFromPointers(req.FeatureFees)
 
-	_, err = tx.ExecContext(ctx, tx.Rebind(query),
+	_, err := tx.ExecContext(ctx, tx.Rebind(query),
 		newTemplateID,
 		req.LecturerId, req.MarketerId,
 		program.Name,
@@ -492,11 +511,11 @@ func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *
 		program.FullFee,
 		programAcquisitionRights,
 		req.ProgramFee,
-		req.AdministrationFee,
+		req.AdministrationFee, req.AdministrationInCommission,
 		req.FLFee,
 		req.NLFee,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
-		program.CommissionFee,
+		program.replacementCommission(req),
 		req.OverpaymentFee,
 		req.HRFee,
 		mentorDetailFee,
@@ -516,16 +535,11 @@ func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *
 	return nil
 }
 
-func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx, req *entity.UpdateRegistrationReq) (string, error) {
+func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx, req *entity.UpdateRegistrationReq, program *programDetails) (string, error) {
 	ctx, span := tracing.StartSpan(ctx, "repo.createRegistrationTemplate")
 	defer span.End()
 
 	newTemplateId := ulid.Make().String()
-	program, err := r.fetchProgramDetails(ctx, tx, req.ProgramId)
-	if err != nil {
-		return newTemplateId, err
-	}
-
 	query := `
 		INSERT INTO program_registration_templates (
 			id,
@@ -539,6 +553,7 @@ func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx
 			program_fee,
 			program_fee_per_meeting,
 			administration_fee,
+			administration_in_commission,
 			foreign_learning_fee,
 			night_learning_fee,
 			is_itp,
@@ -558,7 +573,7 @@ func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?,
-			?, ?, ?, ?,
+			?, ?, ?, ?, ?,
 			?,
 			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		)
@@ -568,13 +583,13 @@ func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx
 	// so an explicit NULL never violates the constraint.
 	fees := entity.FeatureFeeValuesFromPointers(req.FeatureFees)
 
-	_, err = tx.ExecContext(ctx, tx.Rebind(query),
+	_, err := tx.ExecContext(ctx, tx.Rebind(query),
 		newTemplateId, req.UserID, req.ProgramId, req.LecturerId, req.MarketerId, req.StudentId,
 		pq.Array(req.Days), req.Notes, req.ProgramFee,
 		program.PricePerMeeting,
-		req.AdministrationFee, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
+		req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
-		program.CommissionFee,
+		program.replacementCommission(req),
 		req.OverpaymentFee, req.HRFee, req.MarketerGiftsFee,
 		req.ClosingFeeForOffice, req.ClosingFeeForReward,
 	)
@@ -632,6 +647,7 @@ func (r *reportRepo) executeUpdateExistingTemplate(ctx context.Context, tx *sqlx
 			program_fee_per_meeting = (SELECT price_per_meeting FROM programs WHERE id = ?),
 			program_fee = ?,
 			administration_fee = ?,
+			administration_in_commission = ?,
 			foreign_learning_fee = ?,
 			night_learning_fee = ?,
 			pc_fee = ?,
@@ -662,7 +678,7 @@ func (r *reportRepo) executeUpdateExistingTemplate(ctx context.Context, tx *sqlx
 
 	_, err := tx.ExecContext(ctx, tx.Rebind(query),
 		req.ProgramId, req.LecturerId, req.MarketerId, req.StudentId,
-		req.ProgramId, req.ProgramFee, req.AdministrationFee, req.FLFee, req.NLFee,
+		req.ProgramId, req.ProgramFee, req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
 		req.MarketerCommissionFee, req.OverpaymentFee, req.HRFee, req.MarketerGiftsFee,
 		req.ClosingFeeForOffice, req.ClosingFeeForReward, pq.Array(req.Days), req.Notes,

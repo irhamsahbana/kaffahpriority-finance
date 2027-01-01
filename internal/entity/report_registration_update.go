@@ -36,6 +36,8 @@ type UpdateRegistrationReq struct {
 	PaidAtTime            string       `json:"paid_at_time" validate:"required,datetime=15:04:05"`
 	AllocatedAt           string       `json:"allocated_at" validate:"required,datetime=2006-01-02"`
 	AllocatedAtTime       string       `json:"allocated_at_time" validate:"required,datetime=15:04:05"`
+
+	AdministrationInCommission *bool `json:"administration_in_commission"`
 }
 
 func (r *UpdateRegistrationReq) Validate() error {
@@ -60,5 +62,6 @@ func (r *UpdateRegistrationReq) Validate() error {
 }
 
 type UpdateRegistrationResp struct {
-	ID string `json:"id"`
+	ID                         string `json:"id"`
+	AdministrationInCommission *bool  `json:"administration_in_commission"`
 }
