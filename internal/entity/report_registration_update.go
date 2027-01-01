@@ -18,7 +18,7 @@ type UpdateRegistrationReq struct {
 	FLFee                 *float64     `json:"foreign_learning_fee" validate:"omitempty,min=0"`
 	NLFee                 *float64     `json:"night_learning_fee" validate:"omitempty,min=0"`
 	FeatureFees
-	MarketerCommissionFee float64      `json:"marketer_commission_fee" validate:"min=0"`
+	MarketerCommissionFee *float64     `json:"marketer_commission_fee" validate:"required,min=0"`
 	OverpaymentFee        *float64     `json:"overpayment_fee" validate:"omitempty,min=0"`
 	HRFee                 float64      `json:"hr_fee" validate:"min=0"`
 	MarketerGiftsFee      float64      `json:"marketer_gifts_fee" validate:"min=0"`

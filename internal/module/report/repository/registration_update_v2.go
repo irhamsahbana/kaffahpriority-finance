@@ -120,15 +120,6 @@ type programDetails struct {
 	PricePerMeeting   float64 `db:"price_per_meeting"`
 	FullFee           float64 `db:"full_fee"`
 	AcquisitionRights int64   `db:"acquisition_rights"`
-	CommissionFee     float64 `db:"commission_fee"`
-}
-
-func (program *programDetails) replacementCommission(req *entity.UpdateRegistrationReq) float64 {
-	// A replacement uses the program default and adds the administration actually stored with it.
-	if req.AdministrationInCommission != nil && *req.AdministrationInCommission && req.AdministrationFee != nil {
-		return program.CommissionFee + *req.AdministrationFee
-	}
-	return program.CommissionFee
 }
 
 func (r *reportRepo) fetchProgramDetails(ctx context.Context, tx *sqlx.Tx, programID string) (*programDetails, error) {
@@ -140,8 +131,7 @@ func (r *reportRepo) fetchProgramDetails(ctx context.Context, tx *sqlx.Tx, progr
 			name,
 			price_per_meeting,
 			full_fee,
-			acquisition_rights,
-			commission_fee
+			acquisition_rights
 		FROM
 			programs
 		WHERE
@@ -515,7 +505,7 @@ func (r *reportRepo) migrateRegistrationsToNewTemplate(ctx context.Context, tx *
 		req.FLFee,
 		req.NLFee,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
-		program.replacementCommission(req),
+		req.MarketerCommissionFee,
 		req.OverpaymentFee,
 		req.HRFee,
 		mentorDetailFee,
@@ -589,7 +579,7 @@ func (r *reportRepo) createRegistrationTemplate(ctx context.Context, tx *sqlx.Tx
 		program.PricePerMeeting,
 		req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
-		program.replacementCommission(req),
+		req.MarketerCommissionFee,
 		req.OverpaymentFee, req.HRFee, req.MarketerGiftsFee,
 		req.ClosingFeeForOffice, req.ClosingFeeForReward,
 	)
