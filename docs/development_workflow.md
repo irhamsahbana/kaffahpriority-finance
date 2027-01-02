@@ -45,6 +45,12 @@
 
 ## Database Migrations
 
+The Docker image's default command runs pending Goose migrations before starting
+the API. Both processes read `config.yaml` with `POSTGRES_*` environment overrides.
+In Coolify, use the image's default start command and a direct PostgreSQL connection
+whose role can apply schema changes. A database with existing tables must already
+have its Goose migration history. A custom start command replaces this step.
+
 - **Create a new migration**:
   ```bash
   task create-migration name=create_users_table

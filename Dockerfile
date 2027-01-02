@@ -19,6 +19,8 @@ COPY . .
 # Build the application
 # Using CGO_ENABLED=0 for a static binary
 RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o kpf-app ./cmd/bin/main.go
+# Build the Docker-only runner with the Goose version pinned in go.mod.
+RUN cd /app/cmd/migrate && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/kpf-migrate .
 
 # Final stage
 FROM alpine:latest
@@ -32,8 +34,8 @@ RUN addgroup -g 1000 appuser && \
 
 WORKDIR /app
 
-# Copy the binary from builder
-COPY --from=builder /app/kpf-app .
+# Copy the binaries from builder
+COPY --from=builder /app/kpf-app /app/kpf-migrate ./
 
 # Copy necessary files (config, migrations, etc.)
 COPY --from=builder /app/db ./db
@@ -49,5 +51,5 @@ USER appuser
 # Expose port (default Fiber port is 3000, adjust if needed)
 EXPOSE 3333
 
-# Run the application
-CMD ["./kpf-app"]
+# Migrate first, then replace the shell so the app receives stop signals.
+CMD ["/bin/sh", "-c", "./kpf-migrate && exec ./kpf-app -config_filename=config.yaml"]
