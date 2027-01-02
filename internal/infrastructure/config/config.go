@@ -7,6 +7,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const DefaultFilename = ".env"
+
 var (
 	Envs *Config // Envs is global vars Config.
 	once sync.Once
@@ -102,6 +104,13 @@ type Config struct {
 		Debug                bool   `env:"INSTRUMENTATION_DEBUG" env-default:"false"`
 		Enabled              bool   `env:"INSTRUMENTATION_ENABLED" env-default:"true"`
 	}
+}
+
+// PostgresDSN preserves lib/pq parsing for existing PostgreSQL settings.
+func (c *Config) PostgresDSN() string {
+	pg := c.Postgres
+	return "user=" + pg.Username + " password=" + pg.Password + " host=" + pg.Host +
+		" port=" + pg.Port + " dbname=" + pg.Database + " sslmode=" + pg.SslMode + " TimeZone=UTC"
 }
 
 // Option is Configure type return func.

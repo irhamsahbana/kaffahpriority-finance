@@ -45,6 +45,14 @@
 
 ## Database Migrations
 
+The Docker image's default command runs pending Goose migrations before starting
+the API. Both processes use the app's default configuration file (`.env`) with
+`POSTGRES_*` environment overrides. The migration role needs a direct PostgreSQL
+connection and permission to change the schema. Existing databases need their
+Goose history. Inspect it with `SELECT version_id, is_applied FROM goose_db_version`.
+`goose status` can create the history table and bypass the empty-database guard.
+Run `go mod tidy` in `cmd/migrate` after updating root module dependencies.
+
 - **Create a new migration**:
   ```bash
   task create-migration name=create_users_table
