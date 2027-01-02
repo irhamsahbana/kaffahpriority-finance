@@ -31,6 +31,7 @@ func (r *reportRepo) GetTemplate(ctx context.Context, req *entity.GetTemplateReq
 			prt.days,
 			prt.program_fee,
 			prt.administration_fee,
+			prt.administration_in_commission,
 			prt.foreign_learning_fee,
 			prt.night_learning_fee,
 			prt.is_itp,

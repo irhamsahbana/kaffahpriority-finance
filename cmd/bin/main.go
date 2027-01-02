@@ -54,7 +54,7 @@ func main() {
 
 func initialize() (newArgs []string) {
 	configPath := flag.String("config_path", "./", "path to config file")
-	configFilename := flag.String("config_filename", ".env", "config file name")
+	configFilename := flag.String("config_filename", config.DefaultFilename, "config file name")
 	flag.Parse()
 
 	var logCfg string

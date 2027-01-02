@@ -56,4 +56,6 @@ type GetRegistrationResp struct {
 	UpdatedAt                string        `json:"updated_at" db:"updated_at"`
 	PaidAt                   *string       `json:"paid_at" db:"paid_at"`
 	AllocatedAt              *string       `json:"allocated_at" db:"allocated_at"`
+
+	AdministrationInCommission *bool `json:"administration_in_commission" db:"administration_in_commission"`
 }

@@ -43,6 +43,7 @@ func (r *reportRepo) GetUnusedRegistrations(ctx context.Context, req *entity.Get
 			sm.id AS student_manager_id,
 			pr.program_fee,
 			pr.administration_fee,
+			pr.administration_in_commission,
 			pr.foreign_learning_fee,
 			pr.night_learning_fee,
 			pr.is_itp,

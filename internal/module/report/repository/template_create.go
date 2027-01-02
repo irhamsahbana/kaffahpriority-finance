@@ -39,6 +39,7 @@ func (r *reportRepo) CreateTemplate(ctx context.Context, req *entity.CreateTempl
 		resp = new(entity.CreateTemplateResp)
 	)
 	resp.ID = Id
+	resp.AdministrationInCommission = req.AdministrationInCommission
 
 	query := `
 		WITH program AS (
@@ -65,6 +66,7 @@ func (r *reportRepo) CreateTemplate(ctx context.Context, req *entity.CreateTempl
 
 			program_fee_per_meeting,
 			administration_fee,
+			administration_in_commission,
 			foreign_learning_fee,
 			night_learning_fee,
 			is_itp,
@@ -84,7 +86,7 @@ func (r *reportRepo) CreateTemplate(ctx context.Context, req *entity.CreateTempl
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?, ?,
 			(SELECT program_fee_per_meeting FROM program),
-			?,
+			?, ?,
 			?,
 			?,
 			?,
@@ -103,7 +105,7 @@ func (r *reportRepo) CreateTemplate(ctx context.Context, req *entity.CreateTempl
 		req.ProgramID,
 		Id, req.UserID, req.ProgramID, req.LecturerID, req.MarketerID, req.StudentID,
 		pq.Array(req.Days), req.Notes, req.ProgramFee,
-		req.AdministrationFee,
+		req.AdministrationFee, req.AdministrationInCommission,
 		req.FLFee,
 		req.NLFee,
 		req.IsITP,

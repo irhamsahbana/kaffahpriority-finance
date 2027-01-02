@@ -69,4 +69,6 @@ type TemplateItem struct {
 	UpdatedAt               string        `json:"updated_at" db:"updated_at"`
 	DeletedAt               *string       `json:"deleted_at" db:"deleted_at"`
 	HasRegistrationPaid     bool          `json:"has_registration_paid" db:"has_registration_paid"`
+
+	AdministrationInCommission *bool `json:"administration_in_commission" db:"administration_in_commission"`
 }

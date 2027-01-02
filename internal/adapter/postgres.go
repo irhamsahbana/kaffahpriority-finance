@@ -17,19 +17,16 @@ import (
 func WithPostgres() Option {
 	return func(a *Adapter) {
 		dbUser := config.Envs.Postgres.Username
-		dbPassword := config.Envs.Postgres.Password
 		dbName := config.Envs.Postgres.Database
 		dbHost := config.Envs.Postgres.Host
 		dbEnv := config.Envs.Postgres.Env
-		dbSSLMode := config.Envs.Postgres.SslMode
 		dbPort := config.Envs.Postgres.Port
 
 		dbMaxPoolSize := config.Envs.DB.MaxOpenCons
 		dbMaxIdleConns := config.Envs.DB.MaxIdleCons
 		dbConnMaxLifetime := config.Envs.DB.ConnMaxLifetime
 
-		connectionString := "user=" + dbUser + " password=" + dbPassword + " host=" + dbHost + " port=" + dbPort + " dbname=" + dbName + " sslmode=" + dbSSLMode + " TimeZone=UTC"
-		db, err := sqlx.Connect("postgres", connectionString)
+		db, err := sqlx.Connect("postgres", config.Envs.PostgresDSN())
 		if err != nil {
 			log.Fatal().Err(err).Msg("Error connecting to Postgres")
 		}

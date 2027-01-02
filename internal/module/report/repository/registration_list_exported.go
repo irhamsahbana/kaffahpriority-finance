@@ -38,6 +38,7 @@ func (r *reportRepo) GetExportedRegistrations(ctx context.Context, req *entity.G
 			pr.program_name,
 			pr.program_fee,
 			pr.administration_fee,
+			pr.administration_in_commission,
 			pr.foreign_learning_fee,
 			pr.night_learning_fee,
 			pr.is_itp,

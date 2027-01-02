@@ -31,6 +31,8 @@ type UpdateTemplateGeneralReq struct {
 	MarketerGiftsFee      float64  `json:"marketer_gifts_fee" validate:"min=0"`
 	ClosingFeeForOffice   *float64 `json:"closing_fee_for_office" validate:"omitempty,min=0"`
 	ClosingFeeForReward   *float64 `json:"closing_fee_for_reward" validate:"omitempty,min=0"`
+
+	AdministrationInCommission *bool `json:"administration_in_commission"`
 }
 
 func (req *UpdateTemplateGeneralReq) Validate() error {
@@ -70,5 +72,6 @@ type UpdateTemplateFinanceReq struct {
 }
 
 type UpdateTemplateResp struct {
-	ID string `json:"id"`
+	ID                         string `json:"id"`
+	AdministrationInCommission *bool  `json:"administration_in_commission"`
 }
