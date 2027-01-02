@@ -2,12 +2,12 @@ package config
 
 import (
 	"codebase-app/pkg/config"
-	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/rs/zerolog/log"
 )
+
+const DefaultFilename = ".env"
 
 var (
 	Envs *Config // Envs is global vars Config.
@@ -106,13 +106,11 @@ type Config struct {
 	}
 }
 
-// PostgresDSN quotes each lib/pq keyword value so credentials can contain whitespace and quotes.
+// PostgresDSN preserves lib/pq parsing for existing PostgreSQL settings.
 func (c *Config) PostgresDSN() string {
-	escaper := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
 	pg := c.Postgres
-	return fmt.Sprintf("user='%s' password='%s' host='%s' port='%s' dbname='%s' sslmode='%s' TimeZone=UTC",
-		escaper.Replace(pg.Username), escaper.Replace(pg.Password), escaper.Replace(pg.Host),
-		escaper.Replace(pg.Port), escaper.Replace(pg.Database), escaper.Replace(pg.SslMode))
+	return "user=" + pg.Username + " password=" + pg.Password + " host=" + pg.Host +
+		" port=" + pg.Port + " dbname=" + pg.Database + " sslmode=" + pg.SslMode + " TimeZone=UTC"
 }
 
 // Option is Configure type return func.

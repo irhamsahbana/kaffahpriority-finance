@@ -43,7 +43,7 @@ COPY --from=builder /app/config.yaml ./config.yaml
 
 # Create necessary directories with proper permissions
 RUN mkdir -p /app/logs /app/storage /app/backups && \
-    chown -R appuser:appuser /app
+    chown appuser:appuser /app /app/logs /app/storage /app/backups
 
 # Switch to non-root user
 USER appuser
@@ -52,4 +52,4 @@ USER appuser
 EXPOSE 3333
 
 # Migrate first, then replace the shell so the app receives stop signals.
-CMD ["/bin/sh", "-c", "./kpf-migrate && exec ./kpf-app -config_filename=config.yaml"]
+CMD ["/bin/sh", "-c", "./kpf-migrate && exec ./kpf-app"]

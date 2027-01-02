@@ -16,16 +16,17 @@ import (
 )
 
 func main() {
-	config.Configuration(config.WithPath("./"), config.WithFilename("config.yaml")).Initialize()
+	config.Configuration(config.WithPath("./"), config.WithFilename(config.DefaultFilename)).Initialize()
 	if err := migrate(context.Background()); err != nil {
 		log.Fatalf("Database migration failed: %v", err)
 	}
 }
 
 func migrate(ctx context.Context) error {
-	db, err := sql.Open("postgres", config.Envs.PostgresDSN())
+	// Goose polls with pg_try_advisory_lock, so this only limits blocking database lock requests.
+	db, err := sql.Open("postgres", config.Envs.PostgresDSN()+" lock_timeout=5s")
 	if err != nil {
-		return err
+		return errors.New("invalid PostgreSQL connection settings (check POSTGRES_* values)")
 	}
 	defer db.Close()
 
