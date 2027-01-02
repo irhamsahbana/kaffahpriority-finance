@@ -36,6 +36,7 @@ func (r *reportRepo) GetRegistration(ctx context.Context, req *entity.GetRegistr
 			pr.program_name,
 			pr.program_fee,
 			pr.administration_fee,
+			pr.administration_in_commission,
 			pr.foreign_learning_fee,
 			pr.is_itp,
 			pr.is_ssp,

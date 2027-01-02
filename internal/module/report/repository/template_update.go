@@ -3,12 +3,16 @@ package repository
 import (
 	"codebase-app/internal/entity"
 	"codebase-app/internal/infrastructure/tracing"
+	"codebase-app/pkg/errmsg"
 	"context"
+	"net/http"
 
 	"github.com/lib/pq"
 	"github.com/oklog/ulid/v2"
 	"github.com/rs/zerolog/log"
 )
+
+const administrationAllocationReloadMessage = "Data administrasi telah berubah. Muat ulang halaman dan coba lagi."
 
 func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTemplateGeneralReq) (*entity.UpdateTemplateResp, error) {
 	ctx, span := tracing.StartSpan(ctx, "repo.UpdateTemplate")
@@ -19,20 +23,27 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		log.Ctx(ctx).Error().Err(err).Msgf("%s - failed to begin transaction", fnName)
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			errRB := tx.Rollback()
-			if errRB != nil {
-				log.Ctx(ctx).Error().Err(errRB).Msgf("%s - failed to rollback transaction", fnName)
-			}
-			return
-		}
-		errCommit := tx.Commit()
-		if errCommit != nil {
-			log.Ctx(ctx).Error().Err(errCommit).Msgf("%s - failed to commit transaction", fnName)
-		}
-	}()
+	defer tx.Rollback()
 
+	// Lock the row so the guard and fee update see the same allocation flag.
+	if req.AdministrationInCommission == nil {
+		var marked bool
+		query := `
+			SELECT COALESCE(administration_in_commission, FALSE)
+			FROM program_registration_templates
+			WHERE id = ? AND deleted_at IS NULL
+			FOR NO KEY UPDATE
+		`
+		if err := tx.GetContext(ctx, &marked, tx.Rebind(query), req.ID); err != nil {
+			log.Ctx(ctx).Error().Err(err).Str("template_id", req.ID).Msg("failed to read administration allocation")
+			return nil, err
+		}
+		if marked {
+			return nil, errmsg.NewCustomErrors(http.StatusConflict).SetMessage(administrationAllocationReloadMessage)
+		}
+	}
+
+	resp := &entity.UpdateTemplateResp{ID: req.ID}
 	query := `
 		UPDATE program_registration_templates SET
 			program_id = ?,
@@ -44,6 +55,7 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 
 			program_fee = ?,
 			administration_fee = ?,
+			administration_in_commission = COALESCE(?, administration_in_commission),
 			foreign_learning_fee = ?,
 			night_learning_fee = ?,
 			is_itp = ?,
@@ -65,22 +77,23 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		WHERE
 			id = ?
 			AND deleted_at IS NULL
+		RETURNING administration_in_commission
 	`
 
 	// Feature-fee columns are NOT NULL DEFAULT 0; coalesce nil pointers to 0
 	// so an explicit NULL never violates the constraint.
 	fees := entity.FeatureFeeValuesFromPointers(req.FeatureFees)
 
-	_, err = tx.ExecContext(ctx, tx.Rebind(query),
+	err = tx.QueryRowxContext(ctx, tx.Rebind(query),
 		req.ProgramId, req.LecturerId, req.MarketerId, req.StudentId,
 		pq.Array(req.Days), req.Notes,
-		req.ProgramFee, req.AdministrationFee, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
+		req.ProgramFee, req.AdministrationFee, req.AdministrationInCommission, req.FLFee, req.NLFee, req.IsITP, req.IsSSP,
 		fees.PCFee, fees.MTFee, fees.CLFee, fees.MSFee, fees.SCFee, fees.LNFee,
 		req.MarketerCommissionFee, req.OverpaymentFee, req.HRFee, req.MarketerGiftsFee,
 		req.ClosingFeeForOffice, req.ClosingFeeForReward,
 		req.CreatedAt,
 		req.ID,
-	)
+	).Scan(&resp.AdministrationInCommission)
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Any("req", req).Msgf("%s - failed to update data", fnName)
 		return nil, err
@@ -115,8 +128,9 @@ func (r *reportRepo) UpdateTemplate(ctx context.Context, req *entity.UpdateTempl
 		}
 	}
 
-	resp := new(entity.UpdateTemplateResp)
-	resp.ID = req.ID
-
+	if err := tx.Commit(); err != nil {
+		log.Ctx(ctx).Error().Err(err).Str("template_id", req.ID).Msg("failed to commit template update")
+		return nil, err
+	}
 	return resp, nil
 }
